@@ -1,0 +1,174 @@
+import { desc, eq, sql } from 'drizzle-orm';
+import { db } from '../db/index.js';
+import { comments, likes, posts, profiles, users } from '../db/schema.js';
+import { type PageCursor, encodeCursor } from '../http/pagination.js';
+
+/** What the API returns for a post. Ids are strings, as agreed for JSON. */
+export interface PostJson {
+  id: string;
+  text: string;
+  photoUrl: string | null;
+  createdAt: string;
+  updatedAt: string;
+  /** True once the post has been edited, so the UI can show an "edited" label. */
+  edited: boolean;
+  author: {
+    id: string;
+    username: string;
+    displayName: string;
+    photoUrl: string | null;
+  };
+  likeCount: number;
+  commentCount: number;
+  likedByMe: boolean;
+}
+
+export interface PostPage {
+  items: PostJson[];
+  /** Pass this as ?cursor= to get the next page. Null on the last page. */
+  nextCursor: string | null;
+}
+
+const photoPath = (key: string | null) => (key ? `/api/photos/${key}` : null);
+
+// ---------------------------------------------------------------------------
+// One query shape for every place a post is shown (feed, detail, after edit):
+// the post, its author, the like and comment counts, and whether the viewer liked it.
+// ---------------------------------------------------------------------------
+
+function baseQuery(viewerId: number) {
+  return db
+    .select({
+      postId: posts.postId,
+      text: posts.body,
+      photoUrl: posts.photoUrl,
+      createdAt: posts.createdAt,
+      // Exact text of the timestamp, for the cursor (a Date would drop microseconds).
+      createdAtExact: sql<string>`${posts.createdAt}::text`,
+      updatedAt: posts.updatedAt,
+      authorId: users.userId,
+      authorUsername: users.username,
+      authorDisplayName: profiles.displayName,
+      authorPhotoUrl: profiles.photoUrl,
+      likeCount: sql<number>`(select count(*)::int from ${likes} where ${likes.postId} = ${posts.postId})`,
+      commentCount: sql<number>`(select count(*)::int from ${comments} where ${comments.postId} = ${posts.postId})`,
+      likedByMe: sql<boolean>`exists (select 1 from ${likes} where ${likes.postId} = ${posts.postId} and ${likes.userId} = ${viewerId})`,
+    })
+    .from(posts)
+    .innerJoin(users, eq(users.userId, posts.userId))
+    .innerJoin(profiles, eq(profiles.userId, posts.userId));
+}
+
+/** Newest first. The post id breaks ties, so the order is always the same. */
+function selectPosts(viewerId: number, where: ReturnType<typeof sql> | undefined, limit: number) {
+  return baseQuery(viewerId)
+    .where(where)
+    .orderBy(desc(posts.createdAt), desc(posts.postId))
+    .limit(limit);
+}
+
+type PostRow = Awaited<ReturnType<typeof selectPosts>>[number];
+
+function toPostJson(row: PostRow): PostJson {
+  return {
+    id: String(row.postId),
+    text: row.text,
+    photoUrl: photoPath(row.photoUrl),
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    edited: row.updatedAt.getTime() > row.createdAt.getTime(),
+    author: {
+      id: String(row.authorId),
+      username: row.authorUsername,
+      displayName: row.authorDisplayName,
+      photoUrl: photoPath(row.authorPhotoUrl),
+    },
+    likeCount: row.likeCount,
+    commentCount: row.commentCount,
+    likedByMe: row.likedByMe,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Reading
+// ---------------------------------------------------------------------------
+
+/**
+ * The global feed, one page at a time (R4).
+ *
+ * Paging is by cursor, not by offset: "posts older than the last one you
+ * saw". A post published while someone scrolls therefore never shifts, repeats
+ * or skips anything on the next page. We ask for one extra row to learn whether
+ * another page exists.
+ */
+export async function listFeed(
+  viewerId: number,
+  limit: number,
+  cursor?: PageCursor,
+): Promise<PostPage> {
+  const olderThanCursor = cursor
+    ? sql`(${posts.createdAt}, ${posts.postId}) < (${cursor.createdAt}::timestamptz, ${cursor.id})`
+    : undefined;
+
+  const rows = await selectPosts(viewerId, olderThanCursor, limit + 1);
+  const page = rows.slice(0, limit);
+  const last = page[page.length - 1];
+
+  return {
+    items: page.map(toPostJson),
+    nextCursor:
+      rows.length > limit && last
+        ? encodeCursor({ createdAt: last.createdAtExact, id: last.postId })
+        : null,
+  };
+}
+
+export async function getPost(viewerId: number, postId: number): Promise<PostJson | null> {
+  const [row] = await selectPosts(viewerId, eq(posts.postId, postId), 1);
+  return row ? toPostJson(row) : null;
+}
+
+/** The author's user id, or null when the post does not exist. */
+export async function findPostOwner(postId: number): Promise<number | null> {
+  const [row] = await db
+    .select({ userId: posts.userId })
+    .from(posts)
+    .where(eq(posts.postId, postId))
+    .limit(1);
+  return row ? row.userId : null;
+}
+
+// ---------------------------------------------------------------------------
+// Writing
+// ---------------------------------------------------------------------------
+
+export async function createPost(userId: number, text: string): Promise<PostJson> {
+  const [created] = await db
+    .insert(posts)
+    .values({ userId, body: text })
+    .returning({ postId: posts.postId });
+  if (!created) throw new Error('Inserting the post returned no row');
+
+  const post = await getPost(userId, created.postId);
+  if (!post) throw new Error('The new post could not be read back');
+  return post;
+}
+
+/** Returns false when the post no longer exists. */
+export async function updatePostText(postId: number, text: string): Promise<boolean> {
+  const updated = await db
+    .update(posts)
+    .set({ body: text, updatedAt: sql`now()` })
+    .where(eq(posts.postId, postId))
+    .returning({ postId: posts.postId });
+  return updated.length > 0;
+}
+
+/** Comments and likes go with it (ON DELETE CASCADE). Returns false when it was already gone. */
+export async function deletePost(postId: number): Promise<boolean> {
+  const deleted = await db
+    .delete(posts)
+    .where(eq(posts.postId, postId))
+    .returning({ postId: posts.postId });
+  return deleted.length > 0;
+}
