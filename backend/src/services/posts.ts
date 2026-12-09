@@ -94,23 +94,27 @@ function toPostJson(row: PostRow): PostJson {
 // ---------------------------------------------------------------------------
 
 /**
- * The global feed, one page at a time (R4).
- *
- * Paging is by cursor, not by offset: "posts older than the last one you
- * saw". A post published while someone scrolls therefore never shifts, repeats
- * or skips anything on the next page. We ask for one extra row to learn whether
- * another page exists.
+ * Newest first, one page. Paging is by cursor, not by offset: "posts older than
+ * the last one you saw". A post published while someone scrolls therefore never
+ * shifts, repeats or skips anything on the next page. We ask for one extra row
+ * to learn whether another page exists.
  */
-export async function listFeed(
+async function listPage(
   viewerId: number,
   limit: number,
-  cursor?: PageCursor,
+  cursor: PageCursor | undefined,
+  authorId: number | undefined,
 ): Promise<PostPage> {
-  const olderThanCursor = cursor
-    ? sql`(${posts.createdAt}, ${posts.postId}) < (${cursor.createdAt}::timestamptz, ${cursor.id})`
-    : undefined;
+  const conditions = [];
+  if (authorId !== undefined) conditions.push(sql`${posts.userId} = ${authorId}`);
+  if (cursor) {
+    conditions.push(
+      sql`(${posts.createdAt}, ${posts.postId}) < (${cursor.createdAt}::timestamptz, ${cursor.id})`,
+    );
+  }
+  const where = conditions.length > 0 ? sql.join(conditions, sql` and `) : undefined;
 
-  const rows = await selectPosts(viewerId, olderThanCursor, limit + 1);
+  const rows = await selectPosts(viewerId, where, limit + 1);
   const page = rows.slice(0, limit);
   const last = page[page.length - 1];
 
@@ -121,6 +125,25 @@ export async function listFeed(
         ? encodeCursor({ createdAt: last.createdAtExact, id: last.postId })
         : null,
   };
+}
+
+/** The global feed (R4): everyone's posts. */
+export function listFeed(
+  viewerId: number,
+  limit: number,
+  cursor?: PageCursor,
+): Promise<PostPage> {
+  return listPage(viewerId, limit, cursor, undefined);
+}
+
+/** One user's posts for their profile (R2), in the same order and paging as the feed. */
+export function listPostsByAuthor(
+  viewerId: number,
+  authorId: number,
+  limit: number,
+  cursor?: PageCursor,
+): Promise<PostPage> {
+  return listPage(viewerId, limit, cursor, authorId);
 }
 
 export async function getPost(viewerId: number, postId: number): Promise<PostJson | null> {
@@ -137,6 +160,7 @@ export async function findPostOwner(postId: number): Promise<number | null> {
     .limit(1);
   return row ? row.userId : null;
 }
+
 
 // ---------------------------------------------------------------------------
 // Writing
@@ -172,3 +196,6 @@ export async function deletePost(postId: number): Promise<boolean> {
     .returning({ postId: posts.postId });
   return deleted.length > 0;
 }
+
+
+

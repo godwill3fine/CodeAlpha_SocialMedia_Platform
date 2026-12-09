@@ -4,6 +4,7 @@ import { authRouter } from './auth.js';
 import { meRouter } from './me.js';
 import { postsRouter } from './posts.js';
 import { commentsRouter } from './comments.js';
+import { usersRouter } from './users.js';
 
 export const apiRouter = Router();
 
@@ -24,3 +25,5 @@ apiRouter.use('/posts', postsRouter);
 
 apiRouter.use('/posts', postsRouter);
 apiRouter.use('/comments', commentsRouter);
+
+apiRouter.use('/users', usersRouter);
