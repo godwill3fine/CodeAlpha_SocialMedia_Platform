@@ -1,6 +1,7 @@
 import { eq, sql } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import { follows, posts, profiles, users } from '../db/schema.js';
+import type { StoredPhoto } from './photos.js';
 
 /** What the API returns for someone's profile. Never includes the email address. */
 export interface ProfileJson {
@@ -63,19 +64,41 @@ export async function getProfile(viewerId: number, userId: number): Promise<Prof
   };
 }
 
-/** Change only the fields that were sent. Returns false when the profile does not exist. */
+/**
+ * Change only the fields that were sent. For the photo, a StoredPhoto replaces
+ * it, null removes it and undefined keeps it. Returns null when the profile does
+ * not exist, otherwise the key of the file that is no longer used (or null).
+ */
 export async function updateProfile(
   userId: number,
-  changes: { displayName?: string | undefined; bio?: string | null | undefined },
-): Promise<boolean> {
-  const values: { displayName?: string; bio?: string | null } = {};
-  if (changes.displayName !== undefined) values.displayName = changes.displayName;
-  if (changes.bio !== undefined) values.bio = changes.bio === '' ? null : changes.bio;
+  changes: {
+    displayName?: string | undefined;
+    bio?: string | null | undefined;
+    photo?: StoredPhoto | null | undefined;
+  },
+): Promise<{ replacedPhotoKey: string | null } | null> {
+  return db.transaction(async (tx) => {
+    const [current] = await tx
+      .select({ photoUrl: profiles.photoUrl })
+      .from(profiles)
+      .where(eq(profiles.userId, userId))
+      .for('update');
+    if (!current) return null;
 
-  const updated = await db
-    .update(profiles)
-    .set(values)
-    .where(eq(profiles.userId, userId))
-    .returning({ userId: profiles.userId });
-  return updated.length > 0;
+    const values: Partial<typeof profiles.$inferInsert> = {};
+    if (changes.displayName !== undefined) values.displayName = changes.displayName;
+    if (changes.bio !== undefined) values.bio = changes.bio === '' ? null : changes.bio;
+    if (changes.photo === null) {
+      values.photoUrl = null;
+      values.photoContentType = null;
+    } else if (changes.photo) {
+      values.photoUrl = changes.photo.key;
+      values.photoContentType = changes.photo.contentType;
+    }
+    if (Object.keys(values).length > 0) {
+      await tx.update(profiles).set(values).where(eq(profiles.userId, userId));
+    }
+
+    return { replacedPhotoKey: changes.photo === undefined ? null : current.photoUrl };
+  });
 }

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { LIMITS, displayNameSchema } from './common.js';
+import { removePhotoSchema } from './photos.js';
 
 /**
  * Optional bio on an update. Unlike the shared bio schema, a missing field stays
@@ -15,14 +16,12 @@ const bioUpdateSchema = z
   .nullable();
 
 /**
- * Body of PATCH /me/profile. Send only what changes. Photos are added in a later step.
+ * Text part of PATCH /me/profile. Send only what changes. A new photo travels as
+ * a multipart file; `removePhoto` drops the current one. The route checks that
+ * at least one of the four was sent.
  */
-export const profileUpdateSchema = z
-  .object({
-    displayName: displayNameSchema.optional(),
-    bio: bioUpdateSchema.optional(),
-  })
-  .refine((value) => value.displayName !== undefined || value.bio !== undefined, {
-    message: 'Provide a display name or a bio to update',
-    path: ['displayName'],
-  });
+export const profileUpdateSchema = z.object({
+  displayName: displayNameSchema.optional(),
+  bio: bioUpdateSchema.optional(),
+  removePhoto: removePhotoSchema.optional(),
+});
