@@ -9,9 +9,23 @@ import { tooManyRequests } from '../errors.js';
  */
 export const authRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-    limit: 10,
-    standardHeaders: 'draft-8',
-    legacyHeaders: false,
-    skip: () => config.NODE_ENV === 'test',
-    handler: (_req, _res, next) => next(tooManyRequests()),
+  limit: 10,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  skip: () => config.NODE_ENV === 'test',
+  handler: (_req, _res, next) => next(tooManyRequests()),
+});
+
+/**
+ * Limits message sending: 30 messages per minute per signed-in user. Mount it
+ * after `requireAuth`. Switched off in tests, like the auth limiter.
+ */
+export const messageRateLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 30,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  keyGenerator: (req) => String(req.session.userId ?? 'anonymous'),
+  skip: () => config.NODE_ENV === 'test',
+  handler: (_req, _res, next) => next(tooManyRequests()),
 });

@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useNavigate, useParams } from 'react-router';
 import { ApiError } from '../api/client';
+import { useOpenConversation } from '../api/messages';
 import { useProfile, useToggleFollow, useUserPosts } from '../api/profiles';
 import type { Profile } from '../api/types';
 import { Avatar } from '../components/Avatar';
@@ -64,6 +65,8 @@ function ProfileView({ username }: { username: string }) {
 
 function ProfileHeader({ profile, onEdit }: { profile: Profile; onEdit: () => void }) {
   const follow = useToggleFollow(profile);
+  const openChat = useOpenConversation();
+  const navigate = useNavigate();
   const joined = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' }).format(
     new Date(profile.createdAt),
   );
@@ -82,6 +85,19 @@ function ProfileHeader({ profile, onEdit }: { profile: Profile; onEdit: () => vo
               Edit profile
             </button>
           ) : (
+            <>
+            <button
+              type="button"
+              className="btn btn--blue"
+              onClick={() =>
+                openChat.mutate(profile.username, {
+                  onSuccess: ({ conversation }) => navigate(`/messages/${conversation.id}`),
+                })
+              }
+              disabled={openChat.isPending}
+            >
+              {openChat.isPending ? 'Opening…' : 'Message'}
+            </button>
             <button
               type="button"
               className={profile.followedByMe ? 'btn' : 'btn btn--primary'}
@@ -91,14 +107,15 @@ function ProfileHeader({ profile, onEdit }: { profile: Profile; onEdit: () => vo
             >
               {follow.isPending ? 'Working…' : profile.followedByMe ? 'Following' : 'Follow'}
             </button>
+            </>
           )}
         </div>
       </div>
 
-      {follow.isError && (
+      {(follow.isError || openChat.isError) && (
         <p className="alert" role="alert">
-          {follow.error instanceof ApiError
-            ? follow.error.message
+          {(follow.error ?? openChat.error) instanceof ApiError
+            ? (follow.error ?? openChat.error)?.message
             : 'Something went wrong. Please try again.'}
         </p>
       )}

@@ -1,5 +1,6 @@
 import { NavLink, Outlet } from 'react-router';
 import { useCurrentUser, useLogout } from '../api/auth';
+import { useUnreadCount } from '../api/messages';
 import { Avatar } from './Avatar';
 import { Logo } from './Logo';
 
@@ -7,6 +8,7 @@ import { Logo } from './Logo';
 export function AppShell() {
   const { data: user } = useCurrentUser();
   const logout = useLogout();
+  const { data: unread = 0 } = useUnreadCount();
 
   if (!user) return null; // RequireAuth guarantees a user; this only satisfies the type checker.
 
@@ -18,6 +20,15 @@ export function AppShell() {
           <nav className="header__nav" aria-label="Main">
             <NavLink to="/" end className="nav-link">
               Feed
+            </NavLink>
+            <NavLink to="/messages" className="nav-link">
+              Messages
+              {unread > 0 && (
+                <span className="badge">
+                  {unread > 99 ? '99+' : unread}
+                  <span className="visually-hidden"> unread</span>
+                </span>
+              )}
             </NavLink>
             <NavLink to={`/u/${user.username}`} className="user-chip" aria-label="Your profile">
               <Avatar user={user} size="sm" />

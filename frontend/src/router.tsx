@@ -1,7 +1,9 @@
 import { createBrowserRouter } from 'react-router';
 import { AppShell } from './components/AppShell';
 import { PublicOnly, RequireAuth } from './components/RouteGuards';
+import { ConversationPage } from './pages/ConversationPage';
 import { HomePage } from './pages/HomePage';
+import { InboxPage } from './pages/InboxPage';
 import { LoginPage } from './pages/LoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { PostPage } from './pages/PostPage';
@@ -27,6 +29,8 @@ export const router = createBrowserRouter([
           { index: true, element: <HomePage /> },
           { path: 'posts/:id', element: <PostPage /> },
           { path: 'u/:username', element: <ProfilePage /> },
+          { path: 'messages', element: <InboxPage /> },
+          { path: 'messages/:id', element: <ConversationPage /> },
         ],
       },
     ],

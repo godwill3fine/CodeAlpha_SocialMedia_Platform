@@ -3,6 +3,7 @@ import { AppError, notFound } from '../errors.js';
 import { parseCursor, parseLimit } from '../http/pagination.js';
 import { currentUserId, requireAuth } from '../http/require-auth.js';
 import { followUser, unfollowUser } from '../services/follows.js';
+import { openConversation } from '../services/messages.js';
 import { listPostsByAuthor } from '../services/posts.js';
 import { findUserIdByUsername, getProfile } from '../services/users.js';
 
@@ -50,4 +51,17 @@ usersRouter.put('/:username/follow', async (req, res) => {
 usersRouter.delete('/:username/follow', async (req, res) => {
   const targetId = await resolveUser(req.params.username);
   res.json(await unfollowUser(currentUserId(req), targetId));
+});
+
+/**
+ * Start (or find) your chat with this user. Anyone can message anyone. The chat
+ * stays out of the inbox until its first message. Repeating it changes nothing.
+ */
+usersRouter.put('/:username/conversation', async (req, res) => {
+  const targetId = await resolveUser(req.params.username);
+  const me = currentUserId(req);
+  if (targetId === me) {
+    throw new AppError(400, 'cannot_message_self', 'You cannot message yourself');
+  }
+  res.json({ conversation: await openConversation(me, targetId) });
 });

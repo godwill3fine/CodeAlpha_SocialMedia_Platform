@@ -12,6 +12,7 @@ import './styles/ui.css';
 import './styles/app.css';
 import './styles/feed.css';
 import './styles/profile.css';
+import './styles/messages.css';
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing #root element');
