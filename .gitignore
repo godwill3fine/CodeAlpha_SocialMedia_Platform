@@ -3,4 +3,5 @@ node_modules/
 .env
 *.log
 .DS_Store
-uploads/*
+backend/uploads/
+backend/uploads-test/
