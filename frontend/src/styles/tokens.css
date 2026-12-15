@@ -1,0 +1,40 @@
+/* Design tokens for the retro-pop look: cream paper, chocolate ink, candy colours,
+   thick outlines and hard offset shadows. Change a value here and the whole site follows. */
+:root {
+  /* Colour */
+  --cream: #fbf4e6;
+  --paper: #fffdf8;
+  --ink: #2e1a17;
+  --ink-soft: #6b5750;
+  /* Secondary text on the coloured cards, dark enough to stay readable on pink and blue. */
+  --ink-muted: #4d3631;
+  --blue: #b9d6fa;
+  --pink: #f5a9da;
+  --peach: #fbbb9b;
+  --lime: #d5f25a;
+  --lime-deep: #c3e640;
+  --danger-ink: #8f1d12;
+  --danger-bg: #ffd6cc;
+
+  /* Shape */
+  --line: 2.5px;
+  --border: var(--line) solid var(--ink);
+  --radius-sm: 12px;
+  --radius: 20px;
+  --radius-pill: 999px;
+  --shadow: 3px 4px 0 var(--ink);
+  --shadow-lg: 5px 6px 0 var(--ink);
+
+  /* Type */
+  --font-display: 'Fredoka Variable', 'Fredoka', ui-rounded, system-ui, sans-serif;
+  --font-body: 'Nunito Variable', 'Nunito', system-ui, sans-serif;
+
+  /* Spacing */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+}
