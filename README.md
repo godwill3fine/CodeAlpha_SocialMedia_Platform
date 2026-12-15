@@ -1,6 +1,6 @@
-# Linc - Social Media Platform
+# Linc
 
-A small social media platform built for the CodeAlpha internship: create an account, share posts with an optional photo, comment, like, follow people, and scroll a newest-first global feed.
+A small social media platform built for the CodeAlpha internship: create an account, share posts with an optional photo, comment, like, follow people, send private messages, and scroll a newest-first global feed.
 
 - **Backend:** Express 5, TypeScript, PostgreSQL, Drizzle ORM (`backend/`)
 - **Frontend:** React 19, Vite, TypeScript, TanStack Query (`frontend/`)
@@ -13,6 +13,7 @@ A small social media platform built for the CodeAlpha internship: create an acco
 - Comments and likes
 - Follow and unfollow people
 - A global feed and profile post lists that load more as you scroll (infinite scroll, cursor pagination)
+- Private 1:1 messages: an inbox, a chat page, unread badges, and new messages that appear within a few seconds (polling, no refresh needed). Anyone can message anyone; text only
 - Pages are for signed-in users only
 
 ## Requirements
@@ -69,7 +70,7 @@ After `npm run db:seed`, log in as any of `ada_codes`, `bongani`, `chidi_k`, `di
 | Where | Command | What it does |
 | --- | --- | --- |
 | `backend` | `npm run dev` | Start the API with auto-reload |
-| `backend` | `npm test` | Run the test suite (uses the test database) |
+| `backend` | `npm test` | Run the test suite (uses the test database; applies pending migrations first) |
 | `backend` | `npm run typecheck` | Type-check |
 | `backend` | `npm run build` / `npm start` | Compile and run the compiled server |
 | `backend` | `npm run db:generate` | Generate a migration after changing `src/db/schema.ts` |
@@ -105,6 +106,13 @@ Lists return `{ "items": [], "nextCursor": "..." | null }`; pass `nextCursor` ba
 | DELETE | `/comments/:id` | Delete your comment |
 | PUT | `/posts/:id/like` | Like |
 | DELETE | `/posts/:id/like` | Unlike |
+| PUT | `/users/:username/conversation` | Start or find your chat with someone |
+| GET | `/conversations` | Your inbox: chats with messages, most recent first |
+| GET | `/conversations/unread-count` | Number of unread messages (for the header badge) |
+| GET | `/conversations/:id` | One chat, with the other person and your unread count |
+| GET | `/conversations/:id/messages` | A chat's messages, newest first (paged) |
+| POST | `/conversations/:id/messages` | Send a message (up to 2000 characters) |
+| POST | `/conversations/:id/read` | Mark a chat as read |
 | GET | `/photos/:key` | A stored photo (signed-in users only) |
 | GET | `/health`, `/ready` | Liveness and readiness checks |
 
@@ -120,18 +128,26 @@ backend/
   tests/           Vitest + Supertest
 frontend/
   src/api/         requests and TanStack Query hooks
-  src/components/  shared UI (PostCard, Composer, CommentSection, ...)
-  src/pages/       Home, Post, Profile, Login, Register
+  src/components/  shared UI (PostCard, Composer, CommentSection, MessageComposer, ...)
+  src/pages/       Home, Post, Profile, Inbox, Conversation, Login, Register
   src/styles/      design tokens and plain CSS
 ```
+
+## Messaging notes
+
+- A chat is stored once per pair of users, so starting a chat is safe to repeat. A chat stays out of the inbox until its first message.
+- Unread counts come from the newest message each person has seen, so your own messages never count as unread.
+- There is no live connection. The open chat asks for new messages every 4 seconds, the inbox every 10 and the header badge every 15, and only while the browser tab is visible.
+- Not included: group chats, photos in messages, deleting messages, and blocking or reporting. Any signed-in user can message any other.
 
 ## Security notes
 
 - Passwords: argon2id. Sessions: HTTP-only cookies backed by Postgres.
 - CSRF: requests that change data must carry an `Origin` header matching `APP_ORIGIN`.
 - Uploads: the file type is checked from the file's contents, not its name; files get random names and are served only to signed-in users.
-- Rate limits on login, registration and writes; `helmet` security headers.
+- Rate limits on login and registration (10 attempts per 15 minutes per IP) and on sending messages (30 per minute per user); `helmet` security headers.
+- Messages are private: a chat that isn't yours answers 404, the same as one that doesn't exist, so the API never reveals which chats exist.
 
 ## Tests
 
-`npm test` in `backend/` runs the API tests against `TEST_DATABASE_URL`. They cover sign-up and login, posts and the feed, comments and likes, profiles and follows, and photos. The frontend has no automated tests yet.
+`npm test` in `backend/` runs the API tests against `TEST_DATABASE_URL`. They cover sign-up and login, posts and the feed, comments and likes, profiles and follows, photos, messaging, and the shared plumbing (error format, origin check, rate limiting). That is 188 tests in 8 files. The frontend has no automated tests yet.
