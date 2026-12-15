@@ -1,0 +1,74 @@
+/* ---------- Profile page ---------- */
+.profile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.profile__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.profile__names {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.profile__name {
+  overflow-wrap: anywhere;
+}
+
+.profile__handle,
+.profile__joined {
+  color: var(--ink-muted);
+  font-weight: 700;
+}
+
+.profile__joined {
+  font-size: 0.9rem;
+}
+
+.profile__bio {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.profile__stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.profile__stats strong {
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+}
+
+.profile__posts-title {
+  margin-top: var(--space-2);
+}
+
+/* ---------- Editing your profile ---------- */
+.profile-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.profile-editor__photo {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.profile-editor__photo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}

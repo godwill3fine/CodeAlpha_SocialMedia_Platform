@@ -2,6 +2,7 @@ import { desc, eq, sql } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import { comments, likes, posts, profiles, users } from '../db/schema.js';
 import { type PageCursor, encodeCursor } from '../http/pagination.js';
+import type { StoredPhoto } from './photos.js';
 
 /** What the API returns for a post. Ids are strings, as agreed for JSON. */
 export interface PostJson {
@@ -94,23 +95,27 @@ function toPostJson(row: PostRow): PostJson {
 // ---------------------------------------------------------------------------
 
 /**
- * The global feed, one page at a time (R4).
- *
- * Paging is by cursor, not by offset: "posts older than the last one you
- * saw". A post published while someone scrolls therefore never shifts, repeats
- * or skips anything on the next page. We ask for one extra row to learn whether
- * another page exists.
+ * Newest first, one page. Paging is by cursor, not by offset: "posts older than
+ * the last one you saw". A post published while someone scrolls therefore never
+ * shifts, repeats or skips anything on the next page. We ask for one extra row
+ * to learn whether another page exists.
  */
-export async function listFeed(
+async function listPage(
   viewerId: number,
   limit: number,
-  cursor?: PageCursor,
+  cursor: PageCursor | undefined,
+  authorId: number | undefined,
 ): Promise<PostPage> {
-  const olderThanCursor = cursor
-    ? sql`(${posts.createdAt}, ${posts.postId}) < (${cursor.createdAt}::timestamptz, ${cursor.id})`
-    : undefined;
+  const conditions = [];
+  if (authorId !== undefined) conditions.push(sql`${posts.userId} = ${authorId}`);
+  if (cursor) {
+    conditions.push(
+      sql`(${posts.createdAt}, ${posts.postId}) < (${cursor.createdAt}::timestamptz, ${cursor.id})`,
+    );
+  }
+  const where = conditions.length > 0 ? sql.join(conditions, sql` and `) : undefined;
 
-  const rows = await selectPosts(viewerId, olderThanCursor, limit + 1);
+  const rows = await selectPosts(viewerId, where, limit + 1);
   const page = rows.slice(0, limit);
   const last = page[page.length - 1];
 
@@ -121,6 +126,25 @@ export async function listFeed(
         ? encodeCursor({ createdAt: last.createdAtExact, id: last.postId })
         : null,
   };
+}
+
+/** The global feed (R4): everyone's posts. */
+export function listFeed(
+  viewerId: number,
+  limit: number,
+  cursor?: PageCursor,
+): Promise<PostPage> {
+  return listPage(viewerId, limit, cursor, undefined);
+}
+
+/** One user's posts for their profile (R2), in the same order and paging as the feed. */
+export function listPostsByAuthor(
+  viewerId: number,
+  authorId: number,
+  limit: number,
+  cursor?: PageCursor,
+): Promise<PostPage> {
+  return listPage(viewerId, limit, cursor, authorId);
 }
 
 export async function getPost(viewerId: number, postId: number): Promise<PostJson | null> {
@@ -138,14 +162,24 @@ export async function findPostOwner(postId: number): Promise<number | null> {
   return row ? row.userId : null;
 }
 
+
 // ---------------------------------------------------------------------------
 // Writing
 // ---------------------------------------------------------------------------
 
-export async function createPost(userId: number, text: string): Promise<PostJson> {
+export async function createPost(
+  userId: number,
+  text: string,
+  photo?: StoredPhoto,
+): Promise<PostJson> {
   const [created] = await db
     .insert(posts)
-    .values({ userId, body: text })
+    .values({
+      userId,
+      body: text,
+      photoUrl: photo?.key ?? null,
+      photoContentType: photo?.contentType ?? null,
+    })
     .returning({ postId: posts.postId });
   if (!created) throw new Error('Inserting the post returned no row');
 
@@ -154,21 +188,54 @@ export async function createPost(userId: number, text: string): Promise<PostJson
   return post;
 }
 
-/** Returns false when the post no longer exists. */
-export async function updatePostText(postId: number, text: string): Promise<boolean> {
-  const updated = await db
-    .update(posts)
-    .set({ body: text, updatedAt: sql`now()` })
-    .where(eq(posts.postId, postId))
-    .returning({ postId: posts.postId });
-  return updated.length > 0;
+/**
+ * Change the text and, optionally, the photo: a StoredPhoto replaces it, null
+ * removes it, undefined keeps it. Returns null when the post no longer exists,
+ * otherwise the key of the file that is no longer used (so the caller can delete
+ * it), or null when no file was replaced or removed.
+ */
+export async function updatePost(
+  postId: number,
+  text: string,
+  photo: StoredPhoto | null | undefined,
+): Promise<{ replacedPhotoKey: string | null } | null> {
+  return db.transaction(async (tx) => {
+    // Lock the row so two edits at once cannot both claim the same old file.
+    const [current] = await tx
+      .select({ photoUrl: posts.photoUrl })
+      .from(posts)
+      .where(eq(posts.postId, postId))
+      .for('update');
+    if (!current) return null;
+
+    const values: Partial<typeof posts.$inferInsert> = { body: text };
+    if (photo === null) {
+      values.photoUrl = null;
+      values.photoContentType = null;
+    } else if (photo) {
+      values.photoUrl = photo.key;
+      values.photoContentType = photo.contentType;
+    }
+    await tx
+      .update(posts)
+      .set({ ...values, updatedAt: sql`now()` })
+      .where(eq(posts.postId, postId));
+
+    return { replacedPhotoKey: photo === undefined ? null : current.photoUrl };
+  });
 }
 
-/** Comments and likes go with it (ON DELETE CASCADE). Returns false when it was already gone. */
-export async function deletePost(postId: number): Promise<boolean> {
-  const deleted = await db
+/**
+ * Comments and likes go with it (ON DELETE CASCADE). Returns null when it was
+ * already gone, otherwise the key of its photo file so the caller can delete it.
+ */
+export async function deletePost(postId: number): Promise<{ photoKey: string | null } | null> {
+  const [deleted] = await db
     .delete(posts)
     .where(eq(posts.postId, postId))
-    .returning({ postId: posts.postId });
-  return deleted.length > 0;
+    .returning({ photoUrl: posts.photoUrl });
+  return deleted ? { photoKey: deleted.photoUrl } : null;
 }
+
+
+

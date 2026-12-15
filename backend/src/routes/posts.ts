@@ -1,19 +1,28 @@
 import { Router, type Request } from 'express';
 import { forbidden, notFound } from '../errors.js';
+import { checkTogether } from '../http/form.js';
 import { parseCursor, parseLimit } from '../http/pagination.js';
 import { currentUserId, requireAuth } from '../http/require-auth.js';
+import { acceptPhoto } from '../http/upload.js';
 import { commentInputSchema } from '../schemas/comments.js';
 import { parseInput } from '../schemas/common.js';
-import { postInputSchema } from '../schemas/posts.js';
+import { postEditSchema, postInputSchema } from '../schemas/posts.js';
 import { createComment, listComments } from '../services/comments.js';
 import { likePost, unlikePost } from '../services/likes.js';
+import {
+  assertNotBoth,
+  discardPhoto,
+  inspectUpload,
+  photoChange,
+  withStoredPhoto,
+} from '../services/photos.js';
 import {
   createPost,
   deletePost,
   findPostOwner,
   getPost,
   listFeed,
-  updatePostText,
+  updatePost,
 } from '../services/posts.js';
 
 export const postsRouter = Router();
@@ -49,10 +58,15 @@ postsRouter.get('/', async (req, res) => {
   res.json(await listFeed(currentUserId(req), limit, cursor));
 });
 
-/** R3: create a post. */
-postsRouter.post('/', async (req, res) => {
-  const { text } = parseInput(postInputSchema, req.body);
-  const post = await createPost(currentUserId(req), text);
+/** R3: create a post. Send JSON, or multipart/form-data with an optional `photo` file. */
+postsRouter.post('/', acceptPhoto, async (req, res) => {
+  const [{ text }, upload] = await checkTogether(
+    () => parseInput(postInputSchema, req.body),
+    () => inspectUpload(req.file),
+  );
+  const post = await withStoredPhoto(upload, (photo) =>
+    createPost(currentUserId(req), text, photo),
+  );
   res.status(201).json({ post });
 });
 
@@ -64,12 +78,28 @@ postsRouter.get('/:id', async (req, res) => {
 });
 
 /** R3: edit a post (author only). */
-postsRouter.patch('/:id', async (req, res) => {
+/**
+ * R3: edit a post (author only). The text is always required. Keep the photo by
+ * sending nothing about it, replace it with a `photo` file, or drop it with
+ * `removePhoto`.
+ */
+postsRouter.patch('/:id', acceptPhoto, async (req, res) => {
   const postId = parsePostId(req.params.id);
   await assertAuthor(req, postId);
 
-  const { text } = parseInput(postInputSchema, req.body);
-  if (!(await updatePostText(postId, text))) throw notFound('Post');
+  const [{ text, removePhoto }, upload] = await checkTogether(
+    () => parseInput(postEditSchema, req.body),
+    () => inspectUpload(req.file),
+  );
+  assertNotBoth(upload, removePhoto);
+
+  const { replacedPhotoKey } = await withStoredPhoto(upload, async (photo) => {
+    const result = await updatePost(postId, text, photoChange(photo, removePhoto));
+    // Deleted by someone in the meantime: withStoredPhoto removes the new file again.
+    if (!result) throw notFound('Post');
+    return result;
+  });
+  await discardPhoto(replacedPhotoKey);
 
   const post = await getPost(currentUserId(req), postId);
   if (!post) throw notFound('Post');
@@ -77,10 +107,12 @@ postsRouter.patch('/:id', async (req, res) => {
 });
 
 /** R3: delete a post with its comments and likes (author only). */
+/** R3: delete a post with its comments, likes and photo (author only). */
 postsRouter.delete('/:id', async (req, res) => {
   const postId = parsePostId(req.params.id);
   await assertAuthor(req, postId);
-  await deletePost(postId);
+  const deleted = await deletePost(postId);
+  await discardPhoto(deleted?.photoKey);
   res.status(204).end();
 });
 
