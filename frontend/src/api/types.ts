@@ -75,3 +75,22 @@ export interface FollowState {
   followerCount: number;
   followingCount: number;
 }
+
+/** One message in a private chat. */
+export interface Message {
+  id: string;
+  conversationId: string;
+  senderId: string;
+  text: string;
+  createdAt: string;
+}
+
+/** A private chat with one other person, as the inbox and the chat page receive it. */
+export interface Conversation {
+  id: string;
+  other: PostAuthor;
+  /** Null for a chat nobody has written in yet. */
+  lastMessage: Message | null;
+  /** Messages from the other person that you have not read. */
+  unreadCount: number;
+}

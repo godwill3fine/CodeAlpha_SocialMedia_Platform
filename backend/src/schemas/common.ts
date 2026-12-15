@@ -15,6 +15,7 @@ export const LIMITS = {
   bioMax: 300,
   postMax: 2000,
   commentMax: 1000,
+  messageMax: 2000,
 } as const;
 
 const codePoints = (value: string) => Array.from(value).length;
@@ -55,14 +56,14 @@ export const displayNameSchema = boundedText(LIMITS.displayNameMax, 'Display nam
 
 /** Optional bio: empty or missing becomes null. */
 export const bioSchema = z
-    .string()
-    .trim()
-    .refine(
+  .string()
+  .trim()
+  .refine(
     (value) => codePoints(value) <= LIMITS.bioMax,
     `Bio must be ${LIMITS.bioMax} characters or fewer`,
-    )
-    .nullish()
-    .transform((value) => (value ? value : null));
+  )
+  .nullish()
+  .transform((value) => (value ? value : null));
 
 export const postTextSchema = boundedText(LIMITS.postMax, 'Post');
 export const commentTextSchema = boundedText(LIMITS.commentMax, 'Comment');
@@ -72,18 +73,18 @@ export const commentTextSchema = boundedText(LIMITS.commentMax, 'Comment');
 // ---------------------------------------------------------------------------
 
 export function fieldErrors(error: z.ZodError): Record<string, string> {
-    const fields: Record<string, string> = {};
-    for (const issue of error.issues) {
+  const fields: Record<string, string> = {};
+  for (const issue of error.issues) {
     const key = issue.path.length > 0 ? issue.path.map(String).join('.') : '_';
     // Keep the first message per field.
     fields[key] ??= issue.message;
-    }
-    return fields;
+  }
+  return fields;
 }
 
 /** Validate request input. Throws a 422 with field-level messages on failure. */
 export function parseInput<S extends z.ZodType>(schema: S, input: unknown): z.output<S> {
-    const result = schema.safeParse(input ?? {});
-    if (!result.success) throw validationFailed(fieldErrors(result.error));
-    return result.data;
+  const result = schema.safeParse(input ?? {});
+  if (!result.success) throw validationFailed(fieldErrors(result.error));
+  return result.data;
 }
